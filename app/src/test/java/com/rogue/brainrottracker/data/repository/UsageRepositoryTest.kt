@@ -1,5 +1,6 @@
 ﻿package com.rogue.brainrottracker.data.repository
 
+import com.rogue.brainrottracker.data.local.SessionDao
 import com.rogue.brainrottracker.data.local.UsageDao
 import com.rogue.brainrottracker.data.local.UsageEntity
 import com.rogue.brainrottracker.data.preferences.UserSettings
@@ -20,6 +21,7 @@ import java.util.Locale
 class UsageRepositoryTest {
 
     private lateinit var usageDao: UsageDao
+    private lateinit var sessionDao: SessionDao
     private lateinit var userSettings: UserSettings
     private lateinit var notificationHelper: NotificationHelper
     private lateinit var repository: UsageRepository
@@ -27,6 +29,7 @@ class UsageRepositoryTest {
     @Before
     fun setup() {
         usageDao = mockk(relaxed = true)
+        sessionDao = mockk(relaxed = true)
         userSettings = mockk(relaxed = true)
         notificationHelper = mockk(relaxed = true)
         
@@ -34,9 +37,10 @@ class UsageRepositoryTest {
         every { userSettings.dailyLimit } returns flowOf(100)
         every { userSettings.lastNotifiedDate } returns flowOf("2000-01-01")
         every { userSettings.vibrationEnabled } returns flowOf(false)
+        every { userSettings.strictModeEnabled } returns flowOf(false)
         every { userSettings.userId } returns flowOf(null) // Not logged in
         
-        repository = spyk(UsageRepository(usageDao, userSettings, notificationHelper))
+        repository = spyk(UsageRepository(usageDao, userSettings, notificationHelper, sessionDao))
         
         // Mock updateWidgets to do nothing in tests to avoid Glance UI context crashes
         coEvery { repository.updateWidgets() } returns Unit

@@ -18,6 +18,8 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+PLAYSTORE_SIGNING_KEYS.md
+upload_certificate.pem
 
 .kotlin/
 .vscode/
