@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pause_upi_mode"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_upi_pause_short"
+        android:shortcutLongLabel="@string/shortcut_upi_pause_long">
+        <intent
+            android:action="com.rogue.brainrottracker.ACTION_PAUSE_FOR_UPI"
+            android:targetPackage="com.rogue.brainrottracker"
+            android:targetClass="com.rogue.brainrottracker.MainActivity" />
+    </shortcut>
+</shortcuts>

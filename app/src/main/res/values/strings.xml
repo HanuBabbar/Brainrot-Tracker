@@ -1,4 +1,7 @@
 ﻿<resources>
     <string name="app_name">Brainrot Tracker</string>
-    <string name="accessibility_service_description">Brainrot Tracker uses the AccessibilityService API solely to detect when short-form video apps (Instagram, YouTube, TikTok) are active in the foreground and track scrolling duration to help you manage screen time. No personal data, keystrokes, or messages are ever collected or stored.</string>
+    <string name="accessibility_service_description">Optional exact tracking mode: Brainrot Tracker uses the AccessibilityService API only in Instagram, YouTube, and TikTok to inspect visible screen layout and text locally (such as captions/handles solely to detect when you swipe to a new Reel, Short, or video), count daily swipes, optionally sync aggregated daily counts (never screen text, messages, or keystrokes) to your account, show an optional screen-dimming scrim, launch breathing reminders, and return you to the Home screen when Strict Mode limits are reached. You can use Time &amp; Sessions (Usage Access) mode instead without enabling Accessibility.</string>
+    <string name="tile_upi_pause_label">Pause UPI</string>
+    <string name="shortcut_upi_pause_short">Pause for UPI</string>
+    <string name="shortcut_upi_pause_long">Pause Tracking (UPI Mode)</string>
 </resources>

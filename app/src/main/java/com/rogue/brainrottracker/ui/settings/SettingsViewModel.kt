@@ -2,15 +2,17 @@ package com.rogue.brainrottracker.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rogue.brainrottracker.data.preferences.AuthMode
 import com.rogue.brainrottracker.data.preferences.CPUMode
 import com.rogue.brainrottracker.data.preferences.ThemeMode
-import com.rogue.brainrottracker.data.preferences.AuthMode
+import com.rogue.brainrottracker.data.preferences.TrackingMode
 import com.rogue.brainrottracker.data.preferences.UserSettings
 import com.rogue.brainrottracker.data.remote.ProfileApiService
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -21,6 +23,17 @@ class SettingsViewModel(
 
     private val _updateNameState = MutableStateFlow<UiState>(UiState.Idle)
     val updateNameState = _updateNameState.asStateFlow()
+
+    private val _usageAccessGranted = MutableStateFlow(false)
+    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
+
+    private val _accessibilityEnabled = MutableStateFlow(false)
+    val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
+
+    fun updatePermissionStatus(usageAccessGranted: Boolean, accessibilityEnabled: Boolean) {
+        _usageAccessGranted.value = usageAccessGranted
+        _accessibilityEnabled.value = accessibilityEnabled
+    }
 
     sealed class UiState {
         object Idle : UiState()
@@ -41,8 +54,30 @@ class SettingsViewModel(
     val friendCode: StateFlow<String?> = userSettings.friendCode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val preferredMode: StateFlow<TrackingMode?> = userSettings.trackingMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val effectiveMode: StateFlow<TrackingMode> = combine(
+        userSettings.trackingMode,
+        _usageAccessGranted,
+        _accessibilityEnabled,
+    ) { preferred, usageGranted, accessibilityOn ->
+        UserSettings.resolveEffectiveMode(
+            preferred = preferred,
+            usageAccessGranted = usageGranted,
+            accessibilityEnabled = accessibilityOn,
+            hasLegacyState = false,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TrackingMode.USAGE_STATS)
+
+    val hasDismissedDisclosure: StateFlow<Boolean> = userSettings.hasDismissedDisclosure
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val dailyLimit: StateFlow<Int> = userSettings.dailyLimit
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 100)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings.DEFAULT_DAILY_SWIPE_LIMIT)
+
+    val dailyTimeLimitMinutes: StateFlow<Int> = userSettings.dailyTimeLimitMinutes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings.DEFAULT_DAILY_TIME_LIMIT_MINUTES)
 
     val cpuMode: StateFlow<CPUMode> = userSettings.cpuMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CPUMode.MEDIUM)
@@ -71,9 +106,27 @@ class SettingsViewModel(
     val grayscaleRampEnabled: StateFlow<Boolean> = userSettings.grayscaleRampEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    fun setTrackingMode(mode: TrackingMode) {
+        viewModelScope.launch {
+            userSettings.setTrackingMode(mode)
+        }
+    }
+
+    fun setHasDismissedDisclosure(dismissed: Boolean) {
+        viewModelScope.launch {
+            userSettings.setHasDismissedDisclosure(dismissed)
+        }
+    }
+
     fun setDailyLimit(limit: Int) {
         viewModelScope.launch {
             userSettings.setDailyLimit(limit)
+        }
+    }
+
+    fun setDailyTimeLimitMinutes(minutes: Int) {
+        viewModelScope.launch {
+            userSettings.setDailyTimeLimitMinutes(minutes)
         }
     }
 
@@ -132,7 +185,8 @@ class SettingsViewModel(
     }
 
     fun updateUserName(newName: String) {
-        if (newName.isBlank()) {
+        val trimmed = newName.trim()
+        if (trimmed.isBlank()) {
             _updateNameState.value = UiState.Error("Name cannot be empty")
             return
         }
@@ -145,27 +199,29 @@ class SettingsViewModel(
             }
 
             _updateNameState.value = UiState.Loading
-            val result = ProfileApiService.updateProfileName(currentUserId, newName)
-            
-            result.onSuccess { response ->
-                userSettings.setUserName(newName.trim())
+            val result = ProfileApiService.updateProfileName(currentUserId, trimmed)
+
+            result.onSuccess {
+                userSettings.setUserName(trimmed)
                 _updateNameState.value = UiState.Success("Profile updated successfully")
             }.onFailure { error ->
                 _updateNameState.value = UiState.Error(error.message ?: "Failed to update profile")
             }
         }
     }
-    
+
     fun resetUpdateNameState() {
         _updateNameState.value = UiState.Idle
     }
-    
-    fun logout() {
+
+    fun logout(onComplete: () -> Unit = {}) {
         viewModelScope.launch {
             userSettings.setUserId(null)
             userSettings.setFriendCode(null)
             userSettings.setUserName(null)
+            userSettings.clearNotifiedFriendRequests()
             userSettings.setAuthMode(AuthMode.UNKNOWN)
+            onComplete()
         }
     }
 }

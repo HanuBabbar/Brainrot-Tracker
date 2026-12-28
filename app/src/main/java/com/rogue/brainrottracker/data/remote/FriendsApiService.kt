@@ -21,44 +21,68 @@ object FriendsApiService {
     private val base get() = NetworkClient.BASE_URL + "friends"
 
     suspend fun searchByCode(code: String): Result<UserSearchResult> = runCatching {
-        client.get("$base/search") {
-            parameter("code", code)
-        }.body()
+        val response = client.get("$base/search") {
+            parameter("code", code.trim().uppercase())
+        }
+        if (!response.status.isSuccess()) {
+            error("Friend search failed: ${response.status.value}")
+        }
+        response.body()
     }
 
     suspend fun sendRequest(fromUserId: String, toUserId: String): Result<Unit> = runCatching {
-        client.post("$base/request") {
+        val response = client.post("$base/request") {
             contentType(ContentType.Application.Json)
             setBody(FriendActionRequest(fromUserId, toUserId))
         }
-        Unit
+        if (!response.status.isSuccess()) {
+            error("Failed to send friend request: ${response.status.value}")
+        }
     }
 
     suspend fun acceptRequest(userId: String, friendUserId: String): Result<Unit> = runCatching {
-        client.post("$base/accept") {
+        val response = client.post("$base/accept") {
             contentType(ContentType.Application.Json)
             setBody(AcceptDeclineRequest(userId, friendUserId))
         }
-        Unit
+        if (!response.status.isSuccess()) {
+            error("Failed to accept friend request: ${response.status.value}")
+        }
     }
 
     suspend fun declineRequest(userId: String, friendUserId: String): Result<Unit> = runCatching {
-        client.post("$base/decline") {
+        val response = client.post("$base/decline") {
             contentType(ContentType.Application.Json)
             setBody(AcceptDeclineRequest(userId, friendUserId))
         }
-        Unit
+        if (!response.status.isSuccess()) {
+            error("Failed to decline friend request: ${response.status.value}")
+        }
     }
 
     suspend fun removeFriend(userId: String, friendUserId: String): Result<Unit> = runCatching {
-        client.delete("$base/remove") {
+        val response = client.delete("$base/remove") {
             contentType(ContentType.Application.Json)
             setBody(RemoveFriendRequest(userId, friendUserId))
         }
-        Unit
+        if (!response.status.isSuccess()) {
+            error("Failed to remove friend: ${response.status.value}")
+        }
     }
 
-    suspend fun getFriends(userId: String): Result<FriendsResponse> = runCatching {
-        client.get("$base/$userId").body()
+    suspend fun getFriends(userId: String): Result<FriendsResponse> =
+        getFriends(userId, null)
+
+    suspend fun getFriends(userId: String, date: String?): Result<FriendsResponse> = runCatching {
+        val encodedUserId = userId.encodeURLPathPart()
+        val response = client.get("$base/$encodedUserId") {
+            if (!date.isNullOrBlank()) {
+                parameter("date", date)
+            }
+        }
+        if (!response.status.isSuccess()) {
+            error("Failed to load friends: ${response.status.value}")
+        }
+        response.body()
     }
 }

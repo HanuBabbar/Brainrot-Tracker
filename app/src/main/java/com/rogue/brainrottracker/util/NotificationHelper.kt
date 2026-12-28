@@ -1,17 +1,26 @@
 ﻿package com.rogue.brainrottracker.util
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.rogue.brainrottracker.MainActivity
 
-class NotificationHelper(private val context: Context) {
+class NotificationHelper(context: Context) {
 
-    fun getContext(): Context = context
+    private val appContext: Context = context.applicationContext
+
+    fun getContext(): Context = appContext
 
     companion object {
         private const val CHANNEL_ID = "brainrot_limit_channel"
@@ -21,6 +30,8 @@ class NotificationHelper(private val context: Context) {
         private const val DISABLED_NOTIFICATION_ID = 1003
         private const val FRIEND_REQUEST_CHANNEL_ID = "friend_request_channel"
         private const val FRIEND_REQUEST_NOTIFICATION_ID = 1004
+        private const val FRIEND_REQUEST_TAG_PREFIX = "friend_request_"
+        private const val TIME_LIMIT_NOTIFICATION_ID = 1005
     }
 
     init {
@@ -29,137 +40,185 @@ class NotificationHelper(private val context: Context) {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = "Usage Limits"
-            val descriptionText = "Notifications for when you reach your daily brainrot limit"
-            val importance = NotificationManager.IMPORTANCE_HIGH
-            val channel = NotificationChannel(CHANNEL_ID, name, importance).apply {
-                description = descriptionText
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Usage Limits",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifications for when you reach your daily brainrot limit"
                 enableVibration(true)
             }
-            
-            val serviceName = "Tracker Service"
-            val serviceDesc = "Ongoing notification while the tracker is active"
-            val serviceImportance = NotificationManager.IMPORTANCE_LOW
-            val serviceChannel = NotificationChannel(SERVICE_CHANNEL_ID, serviceName, serviceImportance).apply {
-                description = serviceDesc
+
+            val serviceChannel = NotificationChannel(
+                SERVICE_CHANNEL_ID,
+                "Tracker Service",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Ongoing notification while the tracker is active"
                 enableVibration(false)
             }
 
-            val friendReqName = "Friend Requests"
-            val friendReqDesc = "Notifications for incoming friend requests"
-            val friendReqImportance = NotificationManager.IMPORTANCE_DEFAULT
-            val friendReqChannel = NotificationChannel(FRIEND_REQUEST_CHANNEL_ID, friendReqName, friendReqImportance).apply {
-                description = friendReqDesc
+            val friendReqChannel = NotificationChannel(
+                FRIEND_REQUEST_CHANNEL_ID,
+                "Friend Requests",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Notifications for incoming friend requests"
                 enableVibration(true)
             }
-            
-            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
             notificationManager.createNotificationChannel(serviceChannel)
             notificationManager.createNotificationChannel(friendReqChannel)
         }
     }
 
-    fun sendFriendRequestNotification(friendName: String) {
-        val intent = android.content.Intent(context, com.rogue.brainrottracker.MainActivity::class.java).apply {
-            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
+    private fun mainActivityPendingIntent(requestCode: Int): PendingIntent {
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val pendingIntent = android.app.PendingIntent.getActivity(
-            context, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getActivity(
+            appContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
 
-        val builder = NotificationCompat.Builder(context, FRIEND_REQUEST_CHANNEL_ID)
+    private fun canPostNotifications(): Boolean =
+        NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+
+    private fun vibrateOnce() {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(VibrationEffect.createOneShot(400, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(400)
+        }
+    }
+
+    fun sendFriendRequestNotification(friendName: String, friendId: String = friendName) {
+        if (!canPostNotifications()) return
+
+        val builder = NotificationCompat.Builder(appContext, FRIEND_REQUEST_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("New Friend Request! 🤝")
+            .setContentTitle("New Friend Request!")
             .setContentText("$friendName sent you a friend request.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setContentIntent(pendingIntent)
+            .setContentIntent(mainActivityPendingIntent(requestCode = 104))
             .setAutoCancel(true)
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        // Use a unique ID based on the friend's name hash to allow multiple notifications
-        notificationManager.notify(FRIEND_REQUEST_NOTIFICATION_ID + friendName.hashCode(), builder.build())
+        val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(FRIEND_REQUEST_TAG_PREFIX + friendId, FRIEND_REQUEST_NOTIFICATION_ID, builder.build())
     }
 
     fun sendLimitReachedNotification(currentCount: Int, vibrate: Boolean) {
-        Log.d("BrainrotTracker", "Attempting to show notification for count: $currentCount")
-        
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info) // Using system icon for now
-            .setContentTitle("Limit Reached! 🧠")
+        if (!canPostNotifications()) return
+        Log.d("BrainrotTracker", "Attempting to show swipe limit notification for count: $currentCount")
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Limit Reached!")
             .setContentText("You've swiped $currentCount videos today. Time to take a break?")
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(mainActivityPendingIntent(requestCode = 101))
             .setAutoCancel(true)
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, builder.build())
 
-        if (vibrate) {
-            val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(500, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                vibrator.vibrate(500)
-            }
+        if (vibrate && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            vibrateOnce()
         }
     }
 
-    fun buildPersistentServiceNotification(disableIntentAction: String, dismissedIntentAction: String): android.app.Notification {
-        val intent = android.content.Intent(disableIntentAction).apply {
-            setPackage(context.packageName)
+    fun sendTimeLimitReachedNotification(currentMinutes: Int, limitMinutes: Int, vibrate: Boolean) {
+        if (!canPostNotifications()) return
+        Log.d("BrainrotTracker", "Showing time limit notification: ${currentMinutes}m / ${limitMinutes}m")
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Daily Time Limit Reached")
+            .setContentText("You've spent ${currentMinutes}m of your ${limitMinutes}m limit today. Time for a break?")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(mainActivityPendingIntent(requestCode = 105))
+            .setAutoCancel(true)
+
+        val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(TIME_LIMIT_NOTIFICATION_ID, builder.build())
+
+        if (vibrate && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            vibrateOnce()
         }
-        val pendingIntent = android.app.PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+    }
+
+    fun buildPersistentServiceNotification(disableIntentAction: String, dismissedIntentAction: String): Notification {
+        val disableIntent = Intent(disableIntentAction).apply {
+            setPackage(appContext.packageName)
+        }
+        val pendingDisable = PendingIntent.getBroadcast(
+            appContext,
+            102,
+            disableIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val deleteIntent = android.content.Intent(dismissedIntentAction).apply {
-            setPackage(context.packageName)
+        val deleteIntent = Intent(dismissedIntentAction).apply {
+            setPackage(appContext.packageName)
         }
-        val pendingDeleteIntent = android.app.PendingIntent.getBroadcast(
-            context,
-            0,
+        val pendingDelete = PendingIntent.getBroadcast(
+            appContext,
+            103,
             deleteIntent,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(context, SERVICE_CHANNEL_ID)
+        return NotificationCompat.Builder(appContext, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Brainrot Tracker Active")
-            .setContentText("Tracker is monitoring usage. Disable for banking apps.")
+            .setContentText("Exact tracking active. Pause before UPI/banking apps.")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
-            .setDeleteIntent(pendingDeleteIntent)
+            .setContentIntent(mainActivityPendingIntent(requestCode = 106))
+            .setDeleteIntent(pendingDelete)
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                "Disable App",
-                pendingIntent
+                "Pause for UPI",
+                pendingDisable
             )
-            
-        val notification = builder.build()
-        notification.flags = notification.flags or android.app.Notification.FLAG_NO_CLEAR
-        return notification
+            .build()
     }
 
     fun showAppDisabledNotification() {
-        val intent = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        if (!canPostNotifications()) return
+
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        val pendingIntent = android.app.PendingIntent.getActivity(
-            context,
-            0,
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            107,
             intent,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val builder = NotificationCompat.Builder(context, SERVICE_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(appContext, SERVICE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_close_clear_cancel)
-            .setContentTitle("Brainrot Tracker Disabled")
-            .setContentText("App is disabled and not tracking doomscrolling.")
+            .setContentTitle("Exact Tracking Paused")
+            .setContentText("Safe for UPI/banking apps. Tap to re-enable Accessibility.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .addAction(
@@ -168,7 +227,7 @@ class NotificationHelper(private val context: Context) {
                 pendingIntent
             )
 
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(DISABLED_NOTIFICATION_ID, builder.build())
     }
 }

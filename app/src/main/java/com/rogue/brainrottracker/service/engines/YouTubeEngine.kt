@@ -8,7 +8,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 class YouTubeEngine(private val resources: Resources) : PlatformEngine {
 
     private var lastShortTitle: String? = null
-    private var lastDumpedPackage = ""
 
     private val YOUTUBE_JUNK_TITLES = setOf(
         "shorts", "home", "subscriptions", "you", "create",
@@ -17,14 +16,6 @@ class YouTubeEngine(private val resources: Resources) : PlatformEngine {
     )
 
     override fun detectSwipe(root: AccessibilityNodeInfo, onSwipe: () -> Unit) {
-        // Tree dump logic preserved
-        if (lastDumpedPackage != "youtube_shorts_attempt") {
-            Log.d("BrainrotTree", "=== TREE DUMP START ===")
-            dumpTree(root)
-            Log.d("BrainrotTree", "=== TREE DUMP END ===")
-            lastDumpedPackage = "youtube_shorts_attempt"
-        }
-
         if (!isYoutubeShortsPlayer(root)) {
             lastShortTitle = null
             return
@@ -33,7 +24,7 @@ class YouTubeEngine(private val resources: Resources) : PlatformEngine {
         val title = getBottomLeftText(root)
         if (title != null && title != lastShortTitle) {
             if (lastShortTitle != null) {
-                Log.d("BrainrotTracker", "🔥 SWIPED YouTube Short: $title")
+                Log.d("BrainrotTracker", "SWIPED YouTube Short")
                 onSwipe()
             }
             lastShortTitle = title
@@ -41,8 +32,7 @@ class YouTubeEngine(private val resources: Resources) : PlatformEngine {
     }
 
     override fun onWindowFocused() {
-        // Reset the tree-dump flag so we log the tree once per new Shorts session
-        lastDumpedPackage = ""
+        lastShortTitle = null
     }
 
     private fun isYoutubeShortsPlayer(root: AccessibilityNodeInfo): Boolean {
@@ -127,23 +117,6 @@ class YouTubeEngine(private val resources: Resources) : PlatformEngine {
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
             findNodesByClass(child, className, result)
-            child.recycle()
-        }
-    }
-
-    private fun dumpTree(node: AccessibilityNodeInfo, depth: Int = 0) {
-        val b = Rect()
-        node.getBoundsInScreen(b)
-        Log.d("BrainrotTree", "${"  ".repeat(depth)}[${node.className}] " +
-                "text='${node.text}' " +
-                "desc='${node.contentDescription}' " +
-                "scrollable=${node.isScrollable} " +
-                "clickable=${node.isClickable} " +
-                "bounds=$b"
-        )
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            dumpTree(child, depth + 1)
             child.recycle()
         }
     }

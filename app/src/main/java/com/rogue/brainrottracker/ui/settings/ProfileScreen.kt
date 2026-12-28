@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProfileScreen(
     viewModel: SettingsViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onLogout: () -> Unit = {},
 ) {
     val userName by viewModel.userName.collectAsState()
     val friendCode by viewModel.friendCode.collectAsState()
@@ -36,7 +37,9 @@ fun ProfileScreen(
     BackHandler(onBack = onNavigateBack)
 
     val context = LocalContext.current
-    var nameInput by remember(userName) { mutableStateOf(userName ?: "") }
+    val currentUserName = userName
+    val currentFriendCode = friendCode
+    var nameInput by remember(currentUserName) { mutableStateOf(currentUserName ?: "") }
 
     LaunchedEffect(updateNameState) {
         when (val state = updateNameState) {
@@ -80,9 +83,9 @@ fun ProfileScreen(
                 modifier = Modifier.size(100.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (!userName.isNullOrBlank()) {
+                    if (!currentUserName.isNullOrBlank()) {
                         Text(
-                            text = userName!!.take(1).uppercase(),
+                            text = currentUserName.take(1).uppercase(),
                             style = MaterialTheme.typography.displayMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             fontWeight = FontWeight.Bold
@@ -99,7 +102,7 @@ fun ProfileScreen(
             }
 
             // Friend Code Card
-            if (!friendCode.isNullOrBlank()) {
+            if (!currentFriendCode.isNullOrBlank()) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = MaterialTheme.shapes.medium,
@@ -107,7 +110,7 @@ fun ProfileScreen(
                         .fillMaxWidth()
                         .clickable {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clip = ClipData.newPlainText("Friend Code", friendCode)
+                            val clip = ClipData.newPlainText("Friend Code", currentFriendCode)
                             clipboard.setPrimaryClip(clip)
                             Toast.makeText(context, "Friend code copied!", Toast.LENGTH_SHORT).show()
                         }
@@ -120,7 +123,7 @@ fun ProfileScreen(
                         Column {
                             Text("Your Friend Code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
                             Text(
-                                text = friendCode ?: "",
+                                text = currentFriendCode,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -170,7 +173,9 @@ fun ProfileScreen(
 
                     Button(
                         onClick = { viewModel.updateUserName(nameInput) },
-                        enabled = nameInput.isNotBlank() && nameInput != userName && updateNameState !is SettingsViewModel.UiState.Loading,
+                        enabled = nameInput.isNotBlank() &&
+                            nameInput.trim() != (currentUserName ?: "").trim() &&
+                            updateNameState !is SettingsViewModel.UiState.Loading,
                         modifier = Modifier.height(56.dp)
                     ) {
                         if (updateNameState is SettingsViewModel.UiState.Loading) {
@@ -195,7 +200,7 @@ fun ProfileScreen(
 
             // Logout Button
             Button(
-                onClick = { viewModel.logout() },
+                onClick = { viewModel.logout(onComplete = onLogout) },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer

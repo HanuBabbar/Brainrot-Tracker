@@ -1,18 +1,43 @@
 ﻿package com.rogue.brainrottracker.ui.dashboard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.contentColorFor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,8 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.rogue.brainrottracker.data.local.UsageEntity
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberBottom
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
@@ -40,10 +63,11 @@ import com.patrykandpatrick.vico.core.cartesian.layer.ColumnCartesianLayer
 import com.patrykandpatrick.vico.core.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.core.cartesian.marker.CartesianMarkerVisibilityListener
 import com.patrykandpatrick.vico.core.common.shape.CorneredShape
-import java.util.Calendar
+import com.rogue.brainrottracker.data.local.UsageEntity
+import com.rogue.brainrottracker.data.preferences.TrackingMode
+import com.rogue.brainrottracker.util.DateUtils
 import kotlinx.coroutines.delay
-
-
+import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,15 +76,42 @@ fun WeeklyUsageScreen(
     onNavigateBack: () -> Unit
 ) {
     val weeklyData by viewModel.weeklyUsage.collectAsState()
+    val today by viewModel.currentDate.collectAsState()
+    val effectiveMode by viewModel.effectiveMode.collectAsState()
+    val hasAnySwipeData by viewModel.hasAnySwipeData.collectAsState()
+    val hasMixedSources by viewModel.hasMixedSources.collectAsState()
+    val sessionStats by viewModel.todaySessionStats.collectAsState()
+
+    BackHandler(onBack = onNavigateBack)
+
+    val defaultMetric = if (effectiveMode == TrackingMode.USAGE_STATS) UsageChartMetric.TIME else UsageChartMetric.SWIPES
+    var selectedMetric by remember(defaultMetric) { mutableStateOf(defaultMetric) }
+    val activeMetric = if (selectedMetric == UsageChartMetric.SWIPES && !hasAnySwipeData) {
+        UsageChartMetric.TIME
+    } else {
+        selectedMetric
+    }
+
+    val last7Dates = remember(today) {
+        val (todayStart, _) = DateUtils.localDayBoundsMs(today)
+        (6 downTo 0).map { back ->
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = todayStart
+                add(Calendar.DAY_OF_YEAR, -back)
+            }
+            DateUtils.formatIsoDate(cal.timeInMillis)
+        }
+    }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Weekly Usage", fontWeight = FontWeight.Bold) }
             )
         }
     ) { padding ->
-        if (weeklyData.isEmpty()) {
+        if (weeklyData.isEmpty() && sessionStats.sessionCount == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -68,7 +119,7 @@ fun WeeklyUsageScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "No data yet.\nStart scrolling to see your stats here 👀",
+                    "No data yet.\nStart tracking to see your stats here.",
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -81,38 +132,106 @@ fun WeeklyUsageScreen(
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                WeeklySummaryRow(data = weeklyData)
-                WeeklyChartCard(data = weeklyData)
-                PlatformBreakdownCard(data = weeklyData)
+                // Metric toggle (Time vs Swipes)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = activeMetric == UsageChartMetric.TIME,
+                        onClick = { selectedMetric = UsageChartMetric.TIME },
+                        label = { Text("Time", maxLines = 1) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip(
+                        selected = activeMetric == UsageChartMetric.SWIPES,
+                        enabled = hasAnySwipeData,
+                        onClick = { selectedMetric = UsageChartMetric.SWIPES },
+                        label = { Text("Swipes", maxLines = 1) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                if (!hasAnySwipeData) {
+                    Text(
+                        text = "Swipe counts appear when Accessibility Mode is enabled.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                WeeklySummaryRow(
+                    data = weeklyData,
+                    allDates = last7Dates,
+                    metric = activeMetric,
+                    sessionStats = sessionStats,
+                )
+
+                WeeklyChartCard(
+                    data = weeklyData,
+                    allDates = last7Dates,
+                    metric = activeMetric,
+                    hasMixedSources = hasMixedSources,
+                )
+
+                PlatformBreakdownCard(
+                    data = weeklyData,
+                    metric = activeMetric,
+                )
             }
         }
     }
 }
 
+private fun valueFor(entity: UsageEntity, metric: UsageChartMetric): Long =
+    if (metric == UsageChartMetric.TIME) entity.durationMs / 60_000L else entity.count.toLong()
+
+private fun formatMetric(value: Long, metric: UsageChartMetric): String =
+    if (metric == UsageChartMetric.TIME) DateUtils.formatDuration(value * 60_000L) else "$value"
+
 // ─── Summary stat chips at the top ───────────────────────────────────────────
 
 @Composable
-private fun WeeklySummaryRow(data: List<UsageEntity>) {
-    val last7Days = data
-        .groupBy { it.date }
-        .mapValues { e -> e.value.sumOf { it.count } }
-        .toList()
-        .sortedBy { it.first }
-        .takeLast(7)
+private fun WeeklySummaryRow(
+    data: List<UsageEntity>,
+    allDates: List<String>,
+    metric: UsageChartMetric,
+    sessionStats: SessionStats,
+) {
+    val byDate = remember(data, allDates, metric) {
+        val grouped = data.groupBy { it.date }
+        allDates.map { date ->
+            date to grouped[date].orEmpty().sumOf { valueFor(it, metric) }
+        }
+    }
 
-    val weekTotal   = last7Days.sumOf { it.second }
-    val peakDay     = last7Days.maxByOrNull { it.second }
+    val weekTotal = byDate.sumOf { it.second }
+    val peakDay = byDate.maxByOrNull { it.second }?.takeIf { it.second > 0L }
     val peakDayName = peakDay?.first?.let { dateLabel(it) } ?: "—"
-    val peakDayVal  = peakDay?.second ?: 0
-    val bestDay     = last7Days.filter { it.second > 0 }.minByOrNull { it.second }
+    val peakDayVal = peakDay?.second ?: 0L
+    val bestDay = byDate.filter { it.second > 0L }.minByOrNull { it.second }
     val bestDayName = bestDay?.first?.let { dateLabel(it) } ?: "—"
-    val bestDayVal  = bestDay?.second ?: 0
+    val bestDayVal = bestDay?.second ?: 0L
 
-    val igTotal = data.filter { it.platform == "Instagram" }.sumOf { it.count }
-    val ytTotal = data.filter { it.platform == "YouTube" }.sumOf { it.count }
-    val topPlatform = if (igTotal >= ytTotal) "Instagram" else "YouTube"
+    val totalsByPlatform = remember(data, metric) {
+        mapOf(
+            "Instagram" to data.filter { it.platform == "Instagram" }.sumOf { valueFor(it, metric) },
+            "YouTube"   to data.filter { it.platform == "YouTube"   }.sumOf { valueFor(it, metric) },
+            "TikTok"    to data.filter { it.platform == "TikTok"    }.sumOf { valueFor(it, metric) },
+        )
+    }
+    val topEntry = totalsByPlatform.maxByOrNull { it.value }?.takeIf { it.value > 0L }
+    val topShort = when (topEntry?.key) {
+        "Instagram" -> "IG"
+        "YouTube"   -> "YT"
+        "TikTok"    -> "TT"
+        else        -> "—"
+    }
+    val topName = topEntry?.key ?: "None yet"
+    val unitSuffix = if (metric == UsageChartMetric.TIME) "total" else "swipes"
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -121,15 +240,15 @@ private fun WeeklySummaryRow(data: List<UsageEntity>) {
         ) {
             SummaryChip(
                 label = "This week",
-                value = "$weekTotal",
-                subtitle = "swipes",
+                value = formatMetric(weekTotal, metric),
+                subtitle = unitSuffix,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.weight(1f)
             )
             SummaryChip(
                 label = "Most used",
-                value = if (topPlatform == "Instagram") "IG" else "YT",
-                subtitle = topPlatform,
+                value = topShort,
+                subtitle = topName,
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                 modifier = Modifier.weight(1f)
             )
@@ -139,17 +258,45 @@ private fun WeeklySummaryRow(data: List<UsageEntity>) {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SummaryChip(
-                label = "🏆 Best Day",
+                label = "Lightest day",
                 value = bestDayName,
-                subtitle = "$bestDayVal swipes",
+                subtitle = if (bestDay != null) "${formatMetric(bestDayVal, metric)} ${if (metric == UsageChartMetric.SWIPES) "swipes" else ""}".trim() else "—",
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 modifier = Modifier.weight(1f)
             )
             SummaryChip(
-                label = "📈 Peak Day",
+                label = "Peak day",
                 value = peakDayName,
-                subtitle = "$peakDayVal swipes",
+                subtitle = if (peakDay != null) "${formatMetric(peakDayVal, metric)} ${if (metric == UsageChartMetric.SWIPES) "swipes" else ""}".trim() else "—",
                 containerColor = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Today's session summary (now surfaced for both Time & Hybrid modes)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SummaryChip(
+                label = "Today sessions",
+                value = "${sessionStats.sessionCount}",
+                subtitle = "opened",
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            SummaryChip(
+                label = "Avg session",
+                value = "${sessionStats.averageMinutes}m",
+                subtitle = "duration",
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            SummaryChip(
+                label = "Longest",
+                value = "${sessionStats.longestMinutes}m",
+                subtitle = "today",
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -164,6 +311,7 @@ private fun SummaryChip(
     containerColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val contentColor = contentColorFor(containerColor)
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
@@ -176,19 +324,23 @@ private fun SummaryChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = contentColor.copy(alpha = 0.8f),
+                maxLines = 1,
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Black
+                fontWeight = FontWeight.Black,
+                color = contentColor,
+                maxLines = 1,
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                color = contentColor.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
             )
         }
     }
@@ -197,11 +349,14 @@ private fun SummaryChip(
 // ─── Grouped bar chart card ───────────────────────────────────────────────────
 
 @Composable
-private fun WeeklyChartCard(data: List<UsageEntity>) {
-    // Shared state: text to show when a bar is tapped (null = hidden)
+private fun WeeklyChartCard(
+    data: List<UsageEntity>,
+    allDates: List<String>,
+    metric: UsageChartMetric,
+    hasMixedSources: Boolean,
+) {
     var selectedInfo by remember { mutableStateOf<String?>(null) }
 
-    // Auto-dismiss after 2.5 seconds
     LaunchedEffect(selectedInfo) {
         if (selectedInfo != null) {
             delay(2500)
@@ -220,9 +375,9 @@ private fun WeeklyChartCard(data: List<UsageEntity>) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Last 7 Days",
+                        text = if (metric == UsageChartMetric.TIME) "Last 7 Days (minutes)" else "Last 7 Days (swipes)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -233,7 +388,6 @@ private fun WeeklyChartCard(data: List<UsageEntity>) {
                     )
                 }
 
-                // Tap-reveal tooltip chip
                 AnimatedVisibility(
                     visible = selectedInfo != null,
                     enter = fadeIn(),
@@ -257,12 +411,13 @@ private fun WeeklyChartCard(data: List<UsageEntity>) {
 
             VicoWeeklyChart(
                 data = data,
+                allDates = allDates,
+                metric = metric,
                 onBarTapped = { info -> selectedInfo = info }
             )
 
             Spacer(Modifier.height(12.dp))
 
-            // Legend
             Row(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -270,6 +425,17 @@ private fun WeeklyChartCard(data: List<UsageEntity>) {
                 LegendItem(color = InstagramColor, label = "Instagram")
                 LegendItem(color = YouTubeColor,   label = "YouTube")
                 LegendItem(color = TikTokColor,    label = "TikTok")
+            }
+
+            if (hasMixedSources) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Includes Usage Access time on days Accessibility was paused or off.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -289,66 +455,71 @@ private fun LegendItem(color: Color, label: String) {
     }
 }
 
-// ─── Vico chart (grouped columns, IG + YT per day) ───────────────────────────
+// ─── Vico chart (grouped columns, IG + YT + TT per day, zero-filled) ──────────
 
 @Composable
 fun VicoWeeklyChart(
     data: List<UsageEntity>,
+    allDates: List<String> = data.map { it.date }.distinct().sorted().takeLast(7),
+    metric: UsageChartMetric = UsageChartMetric.SWIPES,
     onBarTapped: (String) -> Unit = {}
 ) {
-    // Build the last 7 distinct dates present in data
-    val allDates = data.map { it.date }.distinct().sorted().takeLast(7)
+    val igByDate = remember(data) { data.filter { it.platform == "Instagram" }.associateBy { it.date } }
+    val ytByDate = remember(data) { data.filter { it.platform == "YouTube"   }.associateBy { it.date } }
+    val ttByDate = remember(data) { data.filter { it.platform == "TikTok"    }.associateBy { it.date } }
 
-    // Per-date counts for each platform
-    val igByDate = data.filter { it.platform == "Instagram" }.associateBy { it.date }
-    val ytByDate = data.filter { it.platform == "YouTube"   }.associateBy { it.date }
-    val ttByDate = data.filter { it.platform == "TikTok"    }.associateBy { it.date }
-
-    val igSeries = allDates.map { (igByDate[it]?.count ?: 0).toFloat() }
-    val ytSeries = allDates.map { (ytByDate[it]?.count ?: 0).toFloat() }
-    val ttSeries = allDates.map { (ttByDate[it]?.count ?: 0).toFloat() }
+    val igSeries = remember(allDates, igByDate, metric) {
+        allDates.map { date -> igByDate[date]?.let { valueFor(it, metric).toFloat() } ?: 0f }
+    }
+    val ytSeries = remember(allDates, ytByDate, metric) {
+        allDates.map { date -> ytByDate[date]?.let { valueFor(it, metric).toFloat() } ?: 0f }
+    }
+    val ttSeries = remember(allDates, ttByDate, metric) {
+        allDates.map { date -> ttByDate[date]?.let { valueFor(it, metric).toFloat() } ?: 0f }
+    }
 
     val modelProducer = remember { CartesianChartModelProducer() }
 
     LaunchedEffect(allDates, igSeries, ytSeries, ttSeries) {
         modelProducer.runTransaction {
             columnSeries {
-                series(igSeries) // series 0 → Instagram
-                series(ytSeries) // series 1 → YouTube
-                series(ttSeries) // series 2 → TikTok
+                series(igSeries)
+                series(ytSeries)
+                series(ttSeries)
             }
         }
     }
 
-    val bottomAxisFormatter = CartesianValueFormatter { _, value, _ ->
-        allDates.getOrNull(value.toInt())?.let { dateLabel(it) } ?: ""
+    val bottomAxisFormatter = remember(allDates) {
+        CartesianValueFormatter { _, value, _ ->
+            allDates.getOrNull(value.toInt())?.let { dateLabel(it) } ?: ""
+        }
     }
 
-    // Invisible marker — we only use it to intercept taps via the listener.
-    // The visual feedback comes from our own chip at the top of the card.
     val marker = rememberDefaultCartesianMarker(
         label = rememberTextComponent()
     )
 
-    val markerListener = remember {
+    val markerListener = remember(allDates, igByDate, ytByDate, ttByDate, metric, onBarTapped) {
         object : CartesianMarkerVisibilityListener {
             override fun onShown(
                 marker: CartesianMarker,
                 targets: List<CartesianMarker.Target>
             ) {
                 val xIndex = targets.firstOrNull()?.x?.toInt() ?: return
-                val date    = allDates.getOrNull(xIndex) ?: return
-                val igCount = igByDate[date]?.count ?: 0
-                val ytCount = ytByDate[date]?.count ?: 0
-                val ttCount = ttByDate[date]?.count ?: 0
+                val date = allDates.getOrNull(xIndex) ?: return
+                val igVal = igByDate[date]?.let { valueFor(it, metric) } ?: 0L
+                val ytVal = ytByDate[date]?.let { valueFor(it, metric) } ?: 0L
+                val ttVal = ttByDate[date]?.let { valueFor(it, metric) } ?: 0L
                 val dayName = dateLabel(date)
+                val unit = if (metric == UsageChartMetric.TIME) "m" else ""
                 val label = buildString {
                     append(dayName); append(":  ")
                     val parts = mutableListOf<String>()
-                    if (igCount > 0) parts += "IG $igCount"
-                    if (ytCount > 0) parts += "YT $ytCount"
-                    if (ttCount > 0) parts += "TT $ttCount"
-                    append(if (parts.isEmpty()) "No data" else parts.joinToString("  ·  "))
+                    if (igVal > 0L) parts += "IG ${igVal}$unit"
+                    if (ytVal > 0L) parts += "YT ${ytVal}$unit"
+                    if (ttVal > 0L) parts += "TT ${ttVal}$unit"
+                    append(if (parts.isEmpty()) "No data" else parts.joinToString(" \u00B7 "))
                 }
                 onBarTapped(label)
             }
@@ -360,19 +531,16 @@ fun VicoWeeklyChart(
         chart = rememberCartesianChart(
             rememberColumnCartesianLayer(
                 columnProvider = ColumnCartesianLayer.ColumnProvider.series(
-                    // Instagram bars
                     rememberLineComponent(
                         fill = fill(InstagramColor),
                         thickness = 10.dp,
                         shape = CorneredShape.rounded(allDp = 4f)
                     ),
-                    // YouTube bars
                     rememberLineComponent(
                         fill = fill(YouTubeColor),
                         thickness = 10.dp,
                         shape = CorneredShape.rounded(allDp = 4f)
                     ),
-                    // TikTok bars
                     rememberLineComponent(
                         fill = fill(TikTokColor),
                         thickness = 10.dp,
@@ -395,11 +563,14 @@ fun VicoWeeklyChart(
 // ─── Per-platform bar breakdown card ─────────────────────────────────────────
 
 @Composable
-private fun PlatformBreakdownCard(data: List<UsageEntity>) {
-    val igTotal    = data.filter { it.platform == "Instagram" }.sumOf { it.count }
-    val ytTotal    = data.filter { it.platform == "YouTube"   }.sumOf { it.count }
-    val ttTotal    = data.filter { it.platform == "TikTok"    }.sumOf { it.count }
-    val grandTotal = (igTotal + ytTotal + ttTotal).coerceAtLeast(1)
+private fun PlatformBreakdownCard(
+    data: List<UsageEntity>,
+    metric: UsageChartMetric,
+) {
+    val igTotal = data.filter { it.platform == "Instagram" }.sumOf { valueFor(it, metric) }
+    val ytTotal = data.filter { it.platform == "YouTube"   }.sumOf { valueFor(it, metric) }
+    val ttTotal = data.filter { it.platform == "TikTok"    }.sumOf { valueFor(it, metric) }
+    val grandTotal = (igTotal + ytTotal + ttTotal).coerceAtLeast(1L)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -412,16 +583,27 @@ private fun PlatformBreakdownCard(data: List<UsageEntity>) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            PlatformBar(label = "Instagram", count = igTotal, total = grandTotal, color = InstagramColor)
-            PlatformBar(label = "YouTube",   count = ytTotal, total = grandTotal, color = YouTubeColor)
-            PlatformBar(label = "TikTok",    count = ttTotal, total = grandTotal, color = TikTokColor)
+            PlatformBar(label = "Instagram", value = igTotal, total = grandTotal, metric = metric, color = InstagramColor)
+            PlatformBar(label = "YouTube",   value = ytTotal, total = grandTotal, metric = metric, color = YouTubeColor)
+            PlatformBar(label = "TikTok",    value = ttTotal, total = grandTotal, metric = metric, color = TikTokColor)
         }
     }
 }
 
 @Composable
-private fun PlatformBar(label: String, count: Int, total: Int, color: Color) {
-    val fraction = count.toFloat() / total.toFloat()
+private fun PlatformBar(
+    label: String,
+    value: Long,
+    total: Long,
+    metric: UsageChartMetric,
+    color: Color
+) {
+    val fraction = (value.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    val valueText = if (metric == UsageChartMetric.TIME) {
+        "${DateUtils.formatDuration(value * 60_000L)} \u00B7 ${(fraction * 100).toInt()}%"
+    } else {
+        "$value swipes \u00B7 ${(fraction * 100).toInt()}%"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -429,7 +611,7 @@ private fun PlatformBar(label: String, count: Int, total: Int, color: Color) {
         ) {
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "$count swipes · ${(fraction * 100).toInt()}%",
+                valueText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -454,7 +636,6 @@ private fun PlatformBar(label: String, count: Int, total: Int, color: Color) {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Converts "2025-07-08" → "Tue" — works on all API levels, no desugaring needed. */
 private fun dateLabel(isoDate: String): String = try {
     val parts = isoDate.split("-")
     val cal = Calendar.getInstance().apply {
@@ -464,6 +645,6 @@ private fun dateLabel(isoDate: String): String = try {
     }
     val days = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     days[cal.get(Calendar.DAY_OF_WEEK) - 1]
-} catch (e: Exception) {
+} catch (_: Exception) {
     isoDate.takeLast(2)
 }

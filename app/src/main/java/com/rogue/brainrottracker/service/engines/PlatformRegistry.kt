@@ -19,7 +19,8 @@ object PlatformRegistry {
     val allPackageNames: List<String> = listOf(
         "com.instagram.android",
         "com.google.android.youtube",
-        "com.zhiliaoapp.musically"   // TikTok
+        "com.zhiliaoapp.musically",   // TikTok (global)
+        "com.ss.android.ugc.trill"    // TikTok (Asia / secondary package)
     )
 
     /**
@@ -39,6 +40,11 @@ object PlatformRegistry {
         ),
         "com.zhiliaoapp.musically" to TrackedPlatform(
             packageName = "com.zhiliaoapp.musically",
+            displayName = "TikTok",
+            engine      = TikTokEngine(resources)
+        ),
+        "com.ss.android.ugc.trill" to TrackedPlatform(
+            packageName = "com.ss.android.ugc.trill",
             displayName = "TikTok",
             engine      = TikTokEngine(resources)
         )

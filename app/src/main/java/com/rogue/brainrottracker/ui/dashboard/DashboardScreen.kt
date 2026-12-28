@@ -1,20 +1,58 @@
 ﻿package com.rogue.brainrottracker.ui.dashboard
 
-import androidx.compose.animation.core.*
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.EaseInOutCubic
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,26 +61,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.rogue.brainrottracker.data.preferences.AuthMode
-import com.rogue.brainrottracker.ui.AppViewModel
-import kotlinx.coroutines.launch
-import android.content.ClipboardManager
-import android.content.ClipData
-import android.content.Context
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.ContentCopy
-
-import androidx.compose.ui.res.painterResource
 import com.rogue.brainrottracker.R
+import com.rogue.brainrottracker.data.local.UsageEntity
+import com.rogue.brainrottracker.data.preferences.TrackingMode
+import com.rogue.brainrottracker.util.DateUtils
 
 // ── Platform metadata ──────────────────────────────────────────────────────────
 
@@ -55,11 +82,10 @@ private data class PlatformMeta(
 
 @Composable
 private fun platforms(): List<PlatformMeta> {
-    val accent = MaterialTheme.colorScheme.primary
     return listOf(
-        PlatformMeta("Instagram", "Instagram Reels", R.drawable.ic_instagram, accent),
-        PlatformMeta("YouTube",   "YouTube Shorts",  R.drawable.ic_youtube,  accent),
-        PlatformMeta("TikTok",   "TikTok",           R.drawable.ic_tiktok,   accent)
+        PlatformMeta("Instagram", "Instagram", R.drawable.ic_instagram, InstagramColor),
+        PlatformMeta("YouTube",   "YouTube",   R.drawable.ic_youtube,   YouTubeColor),
+        PlatformMeta("TikTok",    "TikTok",    R.drawable.ic_tiktok,    TikTokColor),
     )
 }
 
@@ -69,24 +95,38 @@ private fun platforms(): List<PlatformMeta> {
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
-    onMenuClick: () -> Unit,
+    onMenuClick: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onEnableAccessibility: () -> Unit = {},
+    onOpenUsageAccess: () -> Unit = {},
 ) {
-    val stats         by viewModel.todayStats.collectAsState()
-    val yesterday     by viewModel.yesterdayStats.collectAsState()
-    val dailyLimit    by viewModel.dailyLimit.collectAsState()
-    val isPerfectWeek by viewModel.isPerfectWeek.collectAsState()
-    val userName      by viewModel.userName.collectAsState()
-    
-    val context = LocalContext.current
+    val todayRows             by viewModel.todayUsageRows.collectAsState()
+    val yesterdayRows         by viewModel.yesterdayUsageRows.collectAsState()
+    val dailyLimit            by viewModel.dailyLimit.collectAsState()
+    val dailyTimeLimitMinutes by viewModel.dailyTimeLimitMinutes.collectAsState()
+    val isPerfectWeek         by viewModel.isPerfectWeek.collectAsState()
+    val preferredMode         by viewModel.preferredMode.collectAsState()
+    val effectiveMode         by viewModel.effectiveMode.collectAsState()
+    val usageAccessGranted    by viewModel.usageAccessGranted.collectAsState()
+    val accessibilityEnabled  by viewModel.accessibilityEnabled.collectAsState()
+    val activeSessionMinutes  by viewModel.activeSessionMinutes.collectAsState()
+
     var isVisible by remember { mutableStateOf(false) }
-    
+    var setupBannerDismissed by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         isVisible = true
     }
 
-    val totalToday = stats.values.sumOf { it }
+    val isTimePrimary = effectiveMode == TrackingMode.USAGE_STATS
+    val totalTodaySwipes = todayRows.values.sumOf { it.count }
+    val totalTodayDurationMs = todayRows.values.sumOf { it.durationMs }
+    val totalTodayMinutes = (totalTodayDurationMs / 60_000L).toInt()
+    val isPausedHybrid = preferredMode == TrackingMode.HYBRID && !accessibilityEnabled && usageAccessGranted
+    val noPermissions = !usageAccessGranted && !accessibilityEnabled
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
                 title = { Text("Brainrot Tracker", fontWeight = FontWeight.Black) },
@@ -102,16 +142,114 @@ fun DashboardScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // ── Compact tracking mode pill ─────────────────────────────
+            TrackingModeStatusPill(
+                effectiveMode = effectiveMode,
+                accessibilityEnabled = accessibilityEnabled,
+                isPausedHybrid = isPausedHybrid,
+                noPermissions = noPermissions,
+                onClick = onOpenSettings,
+            )
 
+            // ── Dismissible setup banner when neither permission is on ─
+            if (noPermissions && !setupBannerDismissed) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Tracking isn't active yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            text = "Enable Usage Access for UPI-safe time tracking, or turn on Accessibility in Settings for exact swipe counts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { setupBannerDismissed = true }) {
+                                Text("Dismiss")
+                            }
+                            Button(onClick = onOpenUsageAccess) {
+                                Text("Enable Usage Access")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Paused Accessibility banner (hybrid degraded cleanly) ──
+            if (isPausedHybrid) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PauseCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                text = "Accessibility paused — showing app time",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        TextButton(onClick = onEnableAccessibility) {
+                            Text("Re-enable", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
 
             // ── Hero ring ──────────────────────────────────────────────
             AnimatedVisibility(
                 visible = isVisible,
                 enter = fadeIn(tween(500))
             ) {
-                DailyProgressHero(total = totalToday, limit = dailyLimit)
+                DailyProgressHero(
+                    isTimePrimary = isTimePrimary,
+                    totalSwipes = totalTodaySwipes,
+                    swipeLimit = dailyLimit,
+                    totalDurationMs = totalTodayDurationMs,
+                    timeLimitMinutes = dailyTimeLimitMinutes,
+                    activeSessionMinutes = activeSessionMinutes,
+                )
             }
 
             if (isPerfectWeek) {
@@ -125,7 +263,11 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("🔥 7-Day Perfect Streak!", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        Text(
+                            "🔥 7-Day Perfect Streak!",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
                     }
                 }
             }
@@ -143,7 +285,10 @@ fun DashboardScreen(
             }
 
             val platformList = platforms()
-            val sortedPlatforms = platformList.sortedByDescending { stats[it.key] ?: 0 }
+            val sortedPlatforms = platformList.sortedByDescending { meta ->
+                val row = todayRows[meta.key]
+                if (isTimePrimary) (row?.durationMs ?: 0L) else (row?.count?.toLong() ?: 0L)
+            }
 
             if (sortedPlatforms.isNotEmpty()) {
                 val heroPlatform = sortedPlatforms.first()
@@ -154,11 +299,13 @@ fun DashboardScreen(
                     enter = slideInVertically(initialOffsetY = { 50 }, animationSpec = tween(500, delayMillis = 200)) + fadeIn(tween(500, delayMillis = 200))
                 ) {
                     PlatformCard(
-                        meta      = heroPlatform,
-                        count     = stats[heroPlatform.key] ?: 0,
-                        yesterday = yesterday[heroPlatform.key] ?: 0,
-                        limit     = dailyLimit,
-                        modifier  = Modifier.fillMaxWidth()
+                        meta = heroPlatform,
+                        todayRow = todayRows[heroPlatform.key],
+                        yesterdayRow = yesterdayRows[heroPlatform.key],
+                        isTimePrimary = isTimePrimary,
+                        swipeLimit = dailyLimit,
+                        timeLimitMinutes = dailyTimeLimitMinutes,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -173,11 +320,13 @@ fun DashboardScreen(
                         ) {
                             remainingPlatforms.forEach { meta ->
                                 PlatformCard(
-                                    meta      = meta,
-                                    count     = stats[meta.key] ?: 0,
-                                    yesterday = yesterday[meta.key] ?: 0,
-                                    limit     = dailyLimit,
-                                    modifier  = Modifier.weight(1f)
+                                    meta = meta,
+                                    todayRow = todayRows[meta.key],
+                                    yesterdayRow = yesterdayRows[meta.key],
+                                    isTimePrimary = isTimePrimary,
+                                    swipeLimit = dailyLimit,
+                                    timeLimitMinutes = dailyTimeLimitMinutes,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
@@ -190,7 +339,13 @@ fun DashboardScreen(
                 visible = isVisible,
                 enter = slideInVertically(initialOffsetY = { 50 }, animationSpec = tween(500, delayMillis = 400)) + fadeIn(tween(500, delayMillis = 400))
             ) {
-                ContextualMessage(total = totalToday, limit = dailyLimit)
+                ContextualMessage(
+                    isTimePrimary = isTimePrimary,
+                    totalSwipes = totalTodaySwipes,
+                    swipeLimit = dailyLimit,
+                    totalMinutes = totalTodayMinutes,
+                    timeLimitMinutes = dailyTimeLimitMinutes,
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -198,14 +353,101 @@ fun DashboardScreen(
     }
 }
 
+@Composable
+private fun TrackingModeStatusPill(
+    effectiveMode: TrackingMode,
+    accessibilityEnabled: Boolean,
+    isPausedHybrid: Boolean,
+    noPermissions: Boolean,
+    onClick: () -> Unit,
+) {
+    val (label, icon, containerColor, contentColor) = when {
+        noPermissions -> Quad(
+            "Tracking Off · Tap to set up",
+            Icons.Default.Warning,
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        effectiveMode == TrackingMode.USAGE_STATS && accessibilityEnabled -> Quad(
+            "Accessibility ON · Tap for UPI",
+            Icons.Default.Warning,
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        isPausedHybrid && !accessibilityEnabled -> Quad(
+            "Time Tracking · UPI-safe (paused)",
+            Icons.Default.Timer,
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        effectiveMode == TrackingMode.USAGE_STATS && !accessibilityEnabled -> Quad(
+            "Time Tracking · UPI-safe",
+            Icons.Default.Timer,
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        effectiveMode == TrackingMode.HYBRID -> Quad(
+            "Exact Count · Hybrid",
+            Icons.Default.Security,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        else -> Quad(
+            "Exact Count · Accessibility",
+            Icons.Default.Security,
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor
+            )
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
 // ── Hero: animated circular progress ring ─────────────────────────────────────
 
 @Composable
-private fun DailyProgressHero(total: Int, limit: Int) {
-    val rawFraction = (total.toFloat() / limit.toFloat())
+private fun DailyProgressHero(
+    isTimePrimary: Boolean,
+    totalSwipes: Int,
+    swipeLimit: Int,
+    totalDurationMs: Long,
+    timeLimitMinutes: Int,
+    activeSessionMinutes: Int?,
+) {
+    val totalMinutes = (totalDurationMs / 60_000L).toInt()
+    val rawFraction = if (isTimePrimary) {
+        if (timeLimitMinutes > 0) totalMinutes.toFloat() / timeLimitMinutes.toFloat() else 0f
+    } else {
+        if (swipeLimit > 0) totalSwipes.toFloat() / swipeLimit.toFloat() else 0f
+    }
     val baseFraction = rawFraction.coerceIn(0f, 1f)
-    val overFraction = (rawFraction - 1f).coerceIn(0f, 1f) // Up to 200% visually
-    val isIdle = total == 0
+    val overFraction = (rawFraction - 1f).coerceIn(0f, 1f)
+    val isIdle = if (isTimePrimary) totalDurationMs < 60_000L else totalSwipes == 0
 
     val animatedBaseFraction by animateFloatAsState(
         targetValue = baseFraction,
@@ -217,23 +459,27 @@ private fun DailyProgressHero(total: Int, limit: Int) {
         animationSpec = tween(durationMillis = 1200, easing = EaseOutCubic),
         label = "over_ring"
     )
-    val animatedCount by animateIntAsState(
-        targetValue = total,
+    val animatedSwipes by animateIntAsState(
+        targetValue = totalSwipes,
         animationSpec = tween(durationMillis = 900),
         label = "count"
     )
 
-    // Idle pulse animation — gently scales the ring up and down when no scrolls
-    val pulseAnim = rememberInfiniteTransition(label = "idle_pulse")
-    val pulseScale by pulseAnim.animateFloat(
-        initialValue = 1f,
-        targetValue  = if (isIdle) 1.05f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
+    val pulseScale = if (isIdle) {
+        val pulseAnim = rememberInfiniteTransition(label = "idle_pulse")
+        val animated by pulseAnim.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = EaseInOutCubic),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse_scale"
+        )
+        animated
+    } else {
+        1f
+    }
 
     val ringColor1 = MaterialTheme.colorScheme.primary
     val ringColor2 = MaterialTheme.colorScheme.tertiary
@@ -241,11 +487,24 @@ private fun DailyProgressHero(total: Int, limit: Int) {
     val errorColor = MaterialTheme.colorScheme.error
 
     val statusText = when {
-        rawFraction == 0f     -> "You're clean today! 🌿"
-        rawFraction < 0.4f    -> "Looking good 🌿"
-        rawFraction < 0.7f    -> "Getting there 🔥"
-        rawFraction < 1f      -> "Almost at limit ⚠️"
-        else                  -> "Limit smashed 🚨"
+        rawFraction == 0f  -> "You're clean today!"
+        rawFraction < 0.4f -> "Looking good"
+        rawFraction < 0.7f -> "Getting there"
+        rawFraction < 1f   -> "Almost at limit"
+        else               -> "Limit reached"
+    }
+
+    val primaryText = when {
+        isIdle && isTimePrimary -> "0m"
+        isIdle                  -> "🌿"
+        isTimePrimary           -> DateUtils.formatDuration(totalDurationMs)
+        else                    -> "$animatedSwipes"
+    }
+
+    val secondaryText = when {
+        isTimePrimary -> "of ${DateUtils.formatDuration(timeLimitMinutes.toLong() * 60_000L)} today"
+        isIdle        -> "Ready to track"
+        else          -> "of $swipeLimit swipes"
     }
 
     Column(
@@ -254,78 +513,111 @@ private fun DailyProgressHero(total: Int, limit: Int) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier
-                .size(180.dp)
-                .graphicsLayer { scaleX = pulseScale; scaleY = pulseScale }
+            Canvas(
+                modifier = Modifier
+                    .size(180.dp)
+                    .graphicsLayer { scaleX = pulseScale; scaleY = pulseScale }
             ) {
                 val strokeWidth = 18.dp.toPx()
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
 
-                // Track arc
                 drawArc(
-                    color      = trackColor,
+                    color = trackColor,
                     startAngle = 135f,
                     sweepAngle = 270f,
-                    useCenter  = false,
-                    topLeft    = topLeft,
-                    size       = arcSize,
-                    style      = Stroke(strokeWidth, cap = StrokeCap.Round)
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(strokeWidth, cap = StrokeCap.Round)
                 )
 
-                // Progress arc
                 if (animatedBaseFraction > 0f) {
                     drawArc(
-                        brush      = Brush.sweepGradient(
+                        brush = Brush.sweepGradient(
                             listOf(ringColor1, ringColor2, ringColor1),
                             center = Offset(size.width / 2f, size.height / 2f)
                         ),
                         startAngle = 135f,
                         sweepAngle = 270f * animatedBaseFraction,
-                        useCenter  = false,
-                        topLeft    = topLeft,
-                        size       = arcSize,
-                        style      = Stroke(strokeWidth, cap = StrokeCap.Round)
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(strokeWidth, cap = StrokeCap.Round)
                     )
                 }
 
-                // Over-limit arc
                 if (animatedOverFraction > 0f) {
                     drawArc(
-                        color      = errorColor,
+                        color = errorColor,
                         startAngle = 135f,
                         sweepAngle = 270f * animatedOverFraction,
-                        useCenter  = false,
-                        topLeft    = topLeft,
-                        size       = arcSize,
-                        style      = Stroke(strokeWidth, cap = StrokeCap.Round)
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(strokeWidth, cap = StrokeCap.Round)
                     )
                 }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text       = if (isIdle) "🌿" else "$animatedCount",
-                    style      = if (isIdle) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.Black
+                    text = primaryText,
+                    style = if (primaryText.length > 4) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
                 )
                 Text(
-                    text  = if (isIdle) "Ready to track" else "of $limit today",
+                    text = secondaryText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Status pill
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.secondaryContainer
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = if (rawFraction >= 1f) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (rawFraction >= 1f) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+
+            if (activeSessionMinutes != null && activeSessionMinutes > 0) {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.tertiaryContainer
+                ) {
+                    Text(
+                        text = "Active ${activeSessionMinutes}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Cross-metric hint when both time and swipes are tracked today
+        if (!isTimePrimary && totalDurationMs >= 60_000L) {
             Text(
-                text     = statusText,
-                style    = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                text = "${DateUtils.formatDuration(totalDurationMs)} foreground time today",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (isTimePrimary && totalSwipes > 0) {
+            Text(
+                text = "$totalSwipes swipes also recorded today",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -336,60 +628,68 @@ private fun DailyProgressHero(total: Int, limit: Int) {
 @Composable
 private fun PlatformCard(
     meta: PlatformMeta,
-    count: Int,
-    yesterday: Int,
-    limit: Int,
+    todayRow: UsageEntity?,
+    yesterdayRow: UsageEntity?,
+    isTimePrimary: Boolean,
+    swipeLimit: Int,
+    timeLimitMinutes: Int,
     modifier: Modifier = Modifier
 ) {
-    val rawFraction = if (limit > 0) (count.toFloat() / limit.toFloat()) else 0f
+    val todaySwipes = todayRow?.count ?: 0
+    val yesterdaySwipes = yesterdayRow?.count ?: 0
+    val todayDurationMs = todayRow?.durationMs ?: 0L
+    val yesterdayDurationMs = yesterdayRow?.durationMs ?: 0L
+    val todayMinutes = (todayDurationMs / 60_000L).toInt()
+    val yesterdayMinutes = (yesterdayDurationMs / 60_000L).toInt()
+
+    val showTime = isTimePrimary || (todaySwipes == 0 && todayDurationMs > 0L)
+    val rawFraction = if (showTime) {
+        if (timeLimitMinutes > 0) todayMinutes.toFloat() / timeLimitMinutes.toFloat() else 0f
+    } else {
+        if (swipeLimit > 0) todaySwipes.toFloat() / swipeLimit.toFloat() else 0f
+    }
     val baseFraction = rawFraction.coerceIn(0f, 1f)
     val overFraction = (rawFraction - 1f).coerceIn(0f, 1f)
 
-    val animBaseProg  by animateFloatAsState(baseFraction, tween(900), label = "bar_${meta.key}")
-    val animOverProg  by animateFloatAsState(overFraction, tween(900), label = "over_${meta.key}")
-    val animCount by animateIntAsState(count, tween(700), label = "count_${meta.key}")
+    val animBaseProg by animateFloatAsState(baseFraction, tween(900), label = "bar_${meta.key}")
+    val animOverProg by animateFloatAsState(overFraction, tween(900), label = "over_${meta.key}")
+    val animCount by animateIntAsState(todaySwipes, tween(700), label = "count_${meta.key}")
 
-    val delta = count - yesterday
-    val deltaText  = when {
-        delta > 0  -> "+$delta vs yesterday"
-        delta < 0  -> "$delta vs yesterday"
-        else       -> "same as yesterday"
+    val delta = if (showTime) todayMinutes - yesterdayMinutes else todaySwipes - yesterdaySwipes
+    val deltaText = if (showTime) {
+        when {
+            delta > 0 -> "+${delta}m vs yday"
+            delta < 0 -> "${delta}m vs yday"
+            else      -> "same as yday"
+        }
+    } else {
+        when {
+            delta > 0 -> "+$delta vs yday"
+            delta < 0 -> "$delta vs yday"
+            else      -> "same as yday"
+        }
     }
     val deltaColor = when {
-        delta > 0  -> Color(0xFFFF6B6B)  // more scrolling → red warning
-        delta < 0  -> Color(0xFF6BCB77)  // less scrolling → green
-        else       -> MaterialTheme.colorScheme.onSurfaceVariant
+        delta > 0 -> MaterialTheme.colorScheme.error
+        delta < 0 -> MaterialTheme.colorScheme.primary
+        else      -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (isPressed) 0.95f else 1f, tween(150), label = "scale")
-    val haptic = LocalHapticFeedback.current
+    val isMixed = todaySwipes > 0 && todayDurationMs >= 60_000L
 
     Card(
-        modifier  = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            },
-        shape     = MaterialTheme.shapes.extraLarge,
+        modifier = modifier,
+        shape = MaterialTheme.shapes.extraLarge,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier            = Modifier.padding(16.dp),
+            modifier = Modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Emoji + label row
             Row(
-                verticalAlignment      = Alignment.CenterVertically,
-                horizontalArrangement  = Arrangement.Center
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
                     painter = painterResource(id = meta.iconResId),
@@ -399,44 +699,65 @@ private fun PlatformCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text  = meta.label,
+                    text = meta.label,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
                 )
             }
 
-            // Big count — centered, aligned
             Text(
-                text       = "$animCount",
-                style      = MaterialTheme.typography.displaySmall,
+                text = if (showTime) DateUtils.formatDuration(todayDurationMs) else "$animCount",
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black,
-                textAlign  = TextAlign.Center,
-                modifier   = Modifier.fillMaxWidth(),
-                color      = meta.color
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+                color = meta.color,
+                maxLines = 1,
             )
 
-            // Progress bar toward daily limit
+            if (isMixed) {
+                Text(
+                    text = "$todaySwipes swipes \u00B7 ${DateUtils.formatDuration(todayDurationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.fillMaxWidth().height(4.dp)
+                ) {
                     LinearProgressIndicator(
-                        progress           = { animBaseProg },
-                        modifier           = Modifier.fillMaxSize(),
-                        color              = meta.color,
-                        trackColor         = MaterialTheme.colorScheme.surfaceVariant,
+                        progress = { animBaseProg },
+                        modifier = Modifier.fillMaxSize(),
+                        color = meta.color,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                     )
                     if (animOverProg > 0f) {
                         LinearProgressIndicator(
-                            progress           = { animOverProg },
-                            modifier           = Modifier.fillMaxSize(),
-                            color              = MaterialTheme.colorScheme.error,
-                            trackColor         = Color.Transparent,
+                            progress = { animOverProg },
+                            modifier = Modifier.fillMaxSize(),
+                            color = MaterialTheme.colorScheme.error,
+                            trackColor = Color.Transparent,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                         )
                     }
                 }
-                val percentString = if (rawFraction > 1f) "${(rawFraction * 100).toInt()}% (+${((rawFraction - 1f) * 100).toInt()}%)" else "${(animBaseProg * 100).toInt()}% of limit"
+                val percentString = if (rawFraction > 1f) {
+                    "${(rawFraction * 100).toInt()}% (+${((rawFraction - 1f) * 100).toInt()}%)"
+                } else {
+                    "${(baseFraction * 100).toInt()}% of limit"
+                }
                 Text(
-                    text  = percentString,
+                    text = percentString,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (rawFraction > 1f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -444,9 +765,8 @@ private fun PlatformCard(
                 )
             }
 
-            // Delta badge
             Text(
-                text  = deltaText,
+                text = deltaText,
                 style = MaterialTheme.typography.labelSmall,
                 color = deltaColor,
                 textAlign = TextAlign.Center
@@ -455,68 +775,41 @@ private fun PlatformCard(
     }
 }
 
-// ── Contextual roast / motivational message ───────────────────────────────────
+// ── Contextual message ────────────────────────────────────────────────────────
 
 @Composable
-private fun ContextualMessage(total: Int, limit: Int) {
-    val fraction = total.toFloat() / limit.toFloat()
+private fun ContextualMessage(
+    isTimePrimary: Boolean,
+    totalSwipes: Int,
+    swipeLimit: Int,
+    totalMinutes: Int,
+    timeLimitMinutes: Int,
+) {
+    val total = if (isTimePrimary) totalMinutes else totalSwipes
+    val limit = if (isTimePrimary) timeLimitMinutes else swipeLimit
+    val unit = if (isTimePrimary) "min" else "swipes"
+    val fraction = if (limit > 0) total.toFloat() / limit.toFloat() else 0f
+
     val message = when {
-        total == 0      -> "No scrolling yet today. Enjoy the silence 🧘"
-        fraction < 0.25 -> "Only $total swipes so far. You're doing great 🌱"
-        fraction < 0.5  -> "$total swipes. Still in the safe zone, but watch out 👀"
-        fraction < 0.75 -> "Halfway through your limit. Maybe go touch some grass? 🌿"
-        fraction < 1f   -> "Almost at $limit swipes. Time to put the phone down 📵"
-        else            -> "Limit smashed ($total swipes). Tomorrow is a new day 💪"
+        total == 0      -> "No tracked activity yet today. Enjoy the quiet!"
+        fraction < 0.25 -> "Only $total $unit so far. You're doing great."
+        fraction < 0.5  -> "$total $unit. Still in the safe zone, stay mindful."
+        fraction < 0.75 -> "Halfway through your limit ($limit $unit). Good time for a break."
+        fraction < 1f   -> "Almost at your $limit $unit limit. Time to put the phone down."
+        else            -> "Limit reached ($total $unit). Tomorrow is a new day."
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape    = MaterialTheme.shapes.large,
-        color    = MaterialTheme.colorScheme.surfaceVariant
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Text(
-            text      = message,
-            style     = MaterialTheme.typography.bodySmall,
-            color     = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier  = Modifier.padding(16.dp)
+            modifier = Modifier.padding(16.dp)
         )
-    }
-}
-
-// ── Sidebar header ────────────────────────────────────────────────────────────
-
-@Composable
-fun SidebarHeader(
-    authMode: AuthMode,
-    friendCode: String?,
-    userName: String?,
-    onLoginClick: () -> Unit
-) {
-    Box(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-        if (authMode == AuthMode.LOGGED_IN) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape    = MaterialTheme.shapes.extraLarge,
-                    color    = MaterialTheme.colorScheme.primary
-                ) {}
-                Spacer(modifier = Modifier.width(16.dp))
-                Column {
-                    Text(userName ?: "User", style = MaterialTheme.typography.titleLarge)
-                    if (!friendCode.isNullOrEmpty()) {
-                        Text(
-                            friendCode,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
-            }
-        } else {
-            Button(onClick = onLoginClick, modifier = Modifier.fillMaxWidth()) {
-                Text("Log In for Cloud Sync")
-            }
-        }
     }
 }

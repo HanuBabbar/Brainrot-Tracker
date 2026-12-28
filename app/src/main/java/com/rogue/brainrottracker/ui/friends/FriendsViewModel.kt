@@ -7,6 +7,7 @@ import com.rogue.brainrottracker.data.model.FriendRequest
 import com.rogue.brainrottracker.data.model.UserSearchResult
 import com.rogue.brainrottracker.data.preferences.UserSettings
 import com.rogue.brainrottracker.data.remote.FriendsApiService
+import com.rogue.brainrottracker.util.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,8 @@ data class FriendsUiState(
     val sentRequests: List<FriendRequest> = emptyList(),
     val searchResult: UserSearchResult? = null,
     val searchError: String? = null,
+    val loadError: String? = null,
+    val isLoggedIn: Boolean = false,
     val isSearching: Boolean = false,
     val isLoading: Boolean = false,
     val actionMessage: String? = null,
@@ -49,19 +52,38 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
 
     fun loadFriends() {
         viewModelScope.launch {
-            val userId = userSettings.userId.first() ?: return@launch
-            _uiState.value = _uiState.value.copy(isLoading = true)
-            FriendsApiService.getFriends(userId).fold(
+            val userId = userSettings.userId.first()
+            if (userId.isNullOrBlank()) {
+                _uiState.value = _uiState.value.copy(
+                    isLoggedIn = false,
+                    isLoading = false,
+                    loadError = null,
+                    friends = emptyList(),
+                    pendingRequests = emptyList(),
+                    sentRequests = emptyList(),
+                )
+                return@launch
+            }
+            _uiState.value = _uiState.value.copy(
+                isLoggedIn = true,
+                isLoading = true,
+                loadError = null,
+            )
+            FriendsApiService.getFriends(userId, DateUtils.todayIsoDate()).fold(
                 onSuccess = { response ->
                     _uiState.value = _uiState.value.copy(
                         friends = response.friends,
                         pendingRequests = response.pendingRequests,
                         sentRequests = response.sentRequests,
                         isLoading = false,
+                        loadError = null,
                     )
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(isLoading = false)
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        loadError = "Could not load friends. Please check your connection.",
+                    )
                 }
             )
         }
@@ -74,7 +96,7 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
                 onSuccess = { result ->
                     _uiState.value = _uiState.value.copy(searchResult = result, isSearching = false)
                 },
-                onFailure = { e ->
+                onFailure = {
                     _uiState.value = _uiState.value.copy(
                         searchError = "No user found with that code",
                         isSearching = false,
@@ -86,7 +108,10 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
 
     fun sendRequest(toUserId: String) {
         viewModelScope.launch {
-            val fromUserId = userSettings.userId.first() ?: return@launch
+            val fromUserId = userSettings.userId.first() ?: run {
+                _uiState.value = _uiState.value.copy(actionMessage = "Please log in to add friends.")
+                return@launch
+            }
             FriendsApiService.sendRequest(fromUserId, toUserId).fold(
                 onSuccess = {
                     _uiState.value = _uiState.value.copy(
@@ -96,7 +121,7 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
                     loadFriends()
                 },
                 onFailure = { e ->
-                    _uiState.value = _uiState.value.copy(actionMessage = e.message)
+                    _uiState.value = _uiState.value.copy(actionMessage = e.message ?: "Could not send friend request.")
                 }
             )
         }
@@ -105,21 +130,36 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
     fun acceptRequest(friendUserId: String) {
         viewModelScope.launch {
             val userId = userSettings.userId.first() ?: return@launch
-            FriendsApiService.acceptRequest(userId, friendUserId).onSuccess { loadFriends() }
+            FriendsApiService.acceptRequest(userId, friendUserId).fold(
+                onSuccess = { loadFriends() },
+                onFailure = { e ->
+                    _uiState.value = _uiState.value.copy(actionMessage = e.message ?: "Could not accept request.")
+                }
+            )
         }
     }
 
     fun declineRequest(friendUserId: String) {
         viewModelScope.launch {
             val userId = userSettings.userId.first() ?: return@launch
-            FriendsApiService.declineRequest(userId, friendUserId).onSuccess { loadFriends() }
+            FriendsApiService.declineRequest(userId, friendUserId).fold(
+                onSuccess = { loadFriends() },
+                onFailure = { e ->
+                    _uiState.value = _uiState.value.copy(actionMessage = e.message ?: "Could not decline request.")
+                }
+            )
         }
     }
 
     fun removeFriend(friendUserId: String) {
         viewModelScope.launch {
             val userId = userSettings.userId.first() ?: return@launch
-            FriendsApiService.removeFriend(userId, friendUserId).onSuccess { loadFriends() }
+            FriendsApiService.removeFriend(userId, friendUserId).fold(
+                onSuccess = { loadFriends() },
+                onFailure = { e ->
+                    _uiState.value = _uiState.value.copy(actionMessage = e.message ?: "Could not remove friend.")
+                }
+            )
         }
     }
 
@@ -129,5 +169,9 @@ class FriendsViewModel(private val userSettings: UserSettings) : ViewModel() {
 
     fun clearActionMessage() {
         _uiState.value = _uiState.value.copy(actionMessage = null)
+    }
+
+    fun resetForLogout() {
+        _uiState.value = FriendsUiState()
     }
 }

@@ -21,7 +21,7 @@ class AppViewModelFactory(
         return when (modelClass) {
             AppViewModel::class.java -> AppViewModel(userSettings) as T
             DashboardViewModel::class.java -> DashboardViewModel(repository, userSettings) as T
-            WeeklyUsageViewModel::class.java -> WeeklyUsageViewModel(repository) as T
+            WeeklyUsageViewModel::class.java -> WeeklyUsageViewModel(repository, userSettings) as T
             SettingsViewModel::class.java -> SettingsViewModel(userSettings) as T
             LoginViewModel::class.java -> LoginViewModel(userSettings, repository) as T
             FriendsViewModel::class.java -> FriendsViewModel(userSettings) as T
